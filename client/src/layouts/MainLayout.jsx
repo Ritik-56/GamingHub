@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: '/dashboard/requests', icon: '📋', label: 'Requests'  },
   { to: '/dashboard/sessions', icon: '⏱️', label: 'Sessions'  },
   { to: '/dashboard/payments', icon: '💰', label: 'Payments'  },
+  { to: '/dashboard/rewards',  icon: '🎁', label: 'Manage Rewards' },
 ];
 
 const SEC_NAV_ITEMS = [

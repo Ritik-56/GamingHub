@@ -13,6 +13,9 @@ import Settings from './pages/Settings';
 import StaffManagement from './pages/StaffManagement';
 import CafeEntry from './pages/CafeEntry';
 import CustomerDashboard from './pages/CustomerDashboard';
+import Leaderboard from './pages/Leaderboard';
+import ManageRewards from './pages/ManageRewards';
+import RewardStore from './pages/RewardStore';
 
 // ---------------------------------------------------------------------------
 // GuestRoute — blocks /login when the user for the RELEVANT scope is already
@@ -123,12 +126,15 @@ function AppRoutes() {
         <Route path="requests" element={<SessionRequests />} />
         <Route path="sessions" element={<ActiveSessions />} />
         <Route path="payments" element={<Payments />} />
+        <Route path="rewards" element={<ManageRewards />} />
         <Route path="settings" element={<Settings />} />
         <Route path="staff" element={<StaffManagement />} />
       </Route>
 
-      {/* Customer personal dashboard */}
+      {/* Customer personal dashboard, global leaderboard & reward store */}
       <Route path="/me" element={<CustomerDashboard />} />
+      <Route path="/leaderboard" element={<Leaderboard />} />
+      <Route path="/rewards" element={<RewardStore />} />
 
       {/* Catch-all fallback */}
       <Route path="*" element={<Navigate to="/" replace />} />

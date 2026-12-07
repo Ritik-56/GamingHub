@@ -237,6 +237,10 @@ export function AuthProvider({ children }) {
     [persistCustomerToken, persistAdminToken]
   );
 
+  const updateCustomerProfile = useCallback((updatedUser) => {
+    setCustomerUser(updatedUser);
+  }, []);
+
   // ── Café selection (admin scope) ───────────────────────────────────────
 
   const selectCafe = useCallback(
@@ -275,6 +279,7 @@ export function AuthProvider({ children }) {
     login,
     register,
     logout,
+    updateCustomerProfile,
 
     // Admin-scope café data
     cafes,

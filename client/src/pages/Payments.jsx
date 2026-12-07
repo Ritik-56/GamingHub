@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { adminApi as api } from '../services/api';
+import SettleBillingModal from '../components/SettleBillingModal';
 
 export default function Payments() {
   const { currentCafe } = useAuth();
@@ -31,6 +32,9 @@ export default function Payments() {
   const [awardPoints, setAwardPoints] = useState('');
   const [awardSubmitting, setAwardSubmitting] = useState(false);
   const [awardError, setAwardError] = useState('');
+
+  // Billing settlement modal (with optional reward coupon)
+  const [settlePayment, setSettlePayment] = useState(null);
 
   // Fetch stations for optional station assignment in manual payment
   useEffect(() => {
@@ -110,26 +114,20 @@ export default function Payments() {
     return () => clearInterval(interval);
   }, [currentCafe, view, fetchPayments]);
 
-  const handleMarkPaid = async (paymentId) => {
-    if (!window.confirm('Mark this payment as paid?')) return;
-
-    setProcessing(paymentId);
-    setError('');
-    try {
-      const res = await api.post(`/cafes/${currentCafe._id}/payments/${paymentId}/markPaid`);
-      await fetchPayments();
-      // Offer to award points if a registered customer is linked and session exists
-      const p = res.data.data.payment;
-      if (p.customer && p.session) {
-        const customerName = p.customer?.name || p.customerName || 'this customer';
-        setAwardPoints('');
-        setAwardError('');
-        setAwardModal({ paymentId: p._id, customerName, hasCustomer: true });
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setProcessing(null);
+  const handleSettled = async (settledData) => {
+    setSettlePayment(null);
+    await fetchPayments();
+    const p = settledData?.payment;
+    if (!p) return;
+    if (p.settlementType === 'FREE_REWARD') {
+      setSuccessMsg(`Free reward session completed for ${p.customer?.name || p.customerName || 'customer'}!`);
+      setTimeout(() => setSuccessMsg(''), 6000);
+    }
+    if (p.customer && p.session) {
+      const customerName = p.customer?.name || p.customerName || 'this customer';
+      setAwardPoints('');
+      setAwardError('');
+      setAwardModal({ paymentId: p._id, customerName, hasCustomer: true });
     }
   };
 
@@ -415,10 +413,10 @@ export default function Payments() {
                   <td className="td-actions">
                     <button
                       className="btn btn-primary btn-sm"
-                      onClick={() => handleMarkPaid(p._id)}
+                      onClick={() => setSettlePayment(p)}
                       disabled={processing === p._id}
                     >
-                      {processing === p._id ? 'Marking...' : 'Mark Paid'}
+                      Settle / Mark Paid
                     </button>
                   </td>
                 </tr>
@@ -486,10 +484,17 @@ export default function Payments() {
                       <td>₹{typeof sessionCharge === 'number' ? sessionCharge.toFixed(2) : sessionCharge}</td>
                       <td>{controllerCount}</td>
                       <td>{typeof controllerCharge === 'number' ? `₹${controllerCharge.toFixed(2)}` : controllerCharge}</td>
-                      <td className="td-bold">₹{typeof p.amount === 'number' ? p.amount.toFixed(2) : p.amount}</td>
+                      <td className="td-bold">
+                        ₹{typeof p.amount === 'number' ? p.amount.toFixed(2) : p.amount}
+                        {p.discountAmount > 0 && (
+                          <div className="td-muted">
+                            Orig ₹{Number(p.originalAmount ?? p.amount).toFixed(2)} • -₹{Number(p.discountAmount).toFixed(2)}
+                          </div>
+                        )}
+                      </td>
                       <td>
-                        <span className={`badge ${p.status === 'PAID' ? 'status--available' : 'status--payment'}`}>
-                          {p.status}
+                        <span className={`badge ${p.settlementType === 'FREE_REWARD' ? 'badge-info' : p.status === 'PAID' ? 'status--available' : 'status--payment'}`}>
+                          {p.settlementType === 'FREE_REWARD' ? 'FREE REWARD' : p.status}
                         </span>
                       </td>
                       <td>{formatTime(p.paidAt)}</td>
@@ -658,6 +663,16 @@ export default function Payments() {
           </div>
         </div>,
         document.body
+      )}
+
+      {/* Settle Billing + Apply Coupon Modal */}
+      {settlePayment && (
+        <SettleBillingModal
+          cafeId={currentCafe._id}
+          payment={settlePayment}
+          onClose={() => setSettlePayment(null)}
+          onSettled={handleSettled}
+        />
       )}
 
       {/* Award Points Modal */}

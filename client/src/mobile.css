@@ -423,3 +423,131 @@ html, body {
     padding-bottom: calc(var(--space-10) + var(--safe-bottom));
   }
 }
+
+/* ══════════════════════════════════════════════════════
+   CUSTOMER TOPBAR & LEADERBOARD MOBILE OVERRIDES
+   ══════════════════════════════════════════════════════ */
+@media (max-width: 640px) {
+  .customer-topbar {
+    padding: var(--space-3) var(--space-3);
+    padding-top: calc(var(--space-3) + var(--safe-top));
+  }
+  .customer-topbar-email {
+    display: none;
+  }
+  .lb-container {
+    padding: var(--space-5) var(--space-3) calc(var(--space-10) + var(--safe-bottom));
+    gap: var(--space-4);
+  }
+  .lb-title {
+    font-size: var(--font-size-2xl);
+  }
+  .lb-trophy-wrap {
+    width: 44px;
+    height: 44px;
+    font-size: 1.4rem;
+  }
+  .lb-my-card {
+    padding: var(--space-4);
+  }
+  .lb-my-stats {
+    width: 100%;
+    justify-content: space-between;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+  .lb-my-stat {
+    align-items: flex-start;
+  }
+  .lb-podium,
+  .lb-podium--count-2 {
+    grid-template-columns: 1fr;
+  }
+  .lb-podium-card--gold {
+    order: -1;
+    padding: var(--space-5) var(--space-4);
+  }
+  .lb-podium-card {
+    padding: var(--space-4);
+  }
+  .lb-list-header {
+    padding: var(--space-3) var(--space-4);
+  }
+  .lb-row {
+    grid-template-columns: 40px 32px 1fr auto;
+    grid-template-areas:
+      "pos avatar player xp"
+      "pos avatar rank xp";
+    gap: 2px var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+  .lb-row-pos { grid-area: pos; font-size: var(--font-size-sm); }
+  .lb-row .lb-avatar--sm { grid-area: avatar; }
+  .lb-row-player { grid-area: player; }
+  .lb-row-rank { grid-area: rank; }
+  .lb-row-xp { grid-area: xp; min-width: 0; font-size: var(--font-size-sm); }
+  .lb-tiers-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .customer-topbar .btn {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.6875rem;
+  }
+  .lb-tiers-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .rw-wallet-grid,
+  .rw-rewards-grid,
+  .rw-coupons-grid {
+    grid-template-columns: 1fr;
+  }
+  .rw-selected-balance {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .rw-coupon-input-row {
+    flex-direction: column;
+  }
+  .customer-topbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 640px) {
+  .gp-container {
+    padding: var(--space-5) var(--space-3) calc(var(--space-10) + var(--safe-bottom));
+  }
+  .gp-profile-card {
+    padding: var(--space-4);
+  }
+  .gp-profile-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+  .gp-wheel-wrap {
+    align-self: center;
+  }
+  .gp-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gp-avatar-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .lb-row .lb-row-avatar {
+    grid-area: avatar;
+  }
+}
+
+@media (max-width: 360px) {
+  .gp-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}

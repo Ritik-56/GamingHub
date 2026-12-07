@@ -417,17 +417,21 @@ router.post(
       session.endedBy = req.user._id;
       session.sessionCharge = bill.sessionCharge;
       session.controllerCharge = bill.controllerCharge;
+      session.originalBill = bill.totalAmount;
+      session.discountAmount = 0;
       session.finalAmount = bill.totalAmount;
       await session.save();
 
       // Create payment record (PENDING)
-      await Payment.create({
+      const payment = await Payment.create({
         session: session._id,
         cafe: req.params.cafeId,
         customer: session.customer || null,
         customerName: session.customerName || (session.customer?.name) || null,
         customerPhone: session.customerPhone || (session.customer?.phone || session.customer?.email) || null,
         amount: bill.totalAmount,
+        originalAmount: bill.totalAmount,
+        discountAmount: 0,
       });
 
       // Set station to PAYMENT_PENDING (not AVAILABLE — waits for payment confirmation)
@@ -435,7 +439,7 @@ router.post(
 
       res.json({
         status: 'success',
-        data: { session },
+        data: { session, payment },
       });
     } catch (err) {
       next(err);

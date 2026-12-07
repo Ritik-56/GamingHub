@@ -42,9 +42,37 @@ const paymentSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    originalAmount: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    appliedCoupon: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'RewardCoupon',
+      default: null,
+    },
+    appliedCouponCode: {
+      type: String,
+      default: null,
+    },
+    appliedRewardTitle: {
+      type: String,
+      default: null,
+    },
+    settlementType: {
+      type: String,
+      enum: ['MONETARY', 'FREE_REWARD'],
+      default: 'MONETARY',
+    },
     paymentMethod: {
       type: String,
-      enum: ['CASH', 'UPI', 'CARD', 'OTHER'],
+      enum: ['CASH', 'UPI', 'CARD', 'OTHER', 'REWARD'],
       default: 'CASH',
     },
     notes: {

@@ -6,9 +6,12 @@ import Payment from '../models/Payment.js';
 import Session from '../models/Session.js';
 import Station from '../models/Station.js';
 import User from '../models/User.js';
+import RewardCoupon from '../models/RewardCoupon.js';
 import { authenticate } from '../middleware/auth.js';
 import { requireCafeRole } from '../middleware/cafeAuth.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { awardXpForSettledSession } from '../services/xpService.js';
+import { validateCouponForPayment } from '../services/rewardService.js';
 
 const router = Router({ mergeParams: true });
 
@@ -87,7 +90,7 @@ function populatePayments(query) {
     .populate('station', 'name type')
     .populate({
       path: 'session',
-      select: 'station startedAt endedAt pricePerHour finalAmount controllersRequested controllerCharge sessionCharge customerName customerPhone',
+      select: 'station startedAt endedAt pricePerHour originalBill discountAmount appliedCouponCode appliedRewardTitle finalAmount settlementType controllersRequested controllerCharge sessionCharge customerName customerPhone',
       populate: { path: 'station', select: 'name type' },
     })
     .sort({ createdAt: -1 });
@@ -171,8 +174,10 @@ router.get(
         { header: 'Session Charge (₹)', key: 'sessionCharge', width: 18 },
         { header: 'Controllers', key: 'controllerCount', width: 12 },
         { header: 'Controller Charge (₹)', key: 'controllerCharge', width: 20 },
+        { header: 'Discount (₹)', key: 'discountAmount', width: 14 },
+        { header: 'Applied Reward', key: 'appliedReward', width: 22 },
         { header: 'Total Amount (₹)', key: 'totalAmount', width: 16 },
-        { header: 'Status', key: 'paymentStatus', width: 10 },
+        { header: 'Status', key: 'paymentStatus', width: 14 },
         { header: 'Paid At', key: 'paidAt', width: 20 },
       ];
 
@@ -185,7 +190,7 @@ router.get(
         const session = p.session;
         const controllerCount = session?.controllersRequested ?? '—';
         const controllerCharge = session?.controllerCharge ?? (session ? 0 : '—');
-        const sessionCharge = session?.sessionCharge ?? p.amount;
+        const sessionCharge = p.originalAmount ?? session?.originalBill ?? session?.sessionCharge ?? p.amount;
         const stationName = session?.station?.name || p.station?.name || 'Counter';
         const stationType = session?.station?.type || p.station?.type || 'Direct';
         const duration = session
@@ -205,8 +210,10 @@ router.get(
           sessionCharge,
           controllerCount,
           controllerCharge,
+          discountAmount: p.discountAmount || 0,
+          appliedReward: p.appliedRewardTitle || '—',
           totalAmount: p.amount,
-          paymentStatus: p.status,
+          paymentStatus: p.settlementType === 'FREE_REWARD' ? 'FREE_REWARD' : p.status,
           paidAt: p.paidAt
             ? new Date(p.paidAt).toLocaleString('en-IN')
             : '—',
@@ -226,6 +233,8 @@ router.get(
         sessionCharge: '',
         controllerCount: '',
         controllerCharge: '',
+        discountAmount: '',
+        appliedReward: '',
         totalAmount,
         paymentStatus: '',
         paidAt: '',
@@ -248,13 +257,133 @@ router.get(
   }
 );
 
-// POST /api/cafes/:cafeId/payments/:paymentId/markPaid — mark payment as paid (staff+)
+// POST /api/cafes/:cafeId/payments/:paymentId/validate-coupon — preview coupon discount without consuming it (staff+)
+router.post(
+  '/:paymentId/validate-coupon',
+  authenticate,
+  requireCafeRole('OWNER', 'MANAGER', 'STAFF'),
+  [body('couponCode').trim().notEmpty().withMessage('Coupon code is required')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const payment = await Payment.findOne({
+        _id: req.params.paymentId,
+        cafe: req.params.cafeId,
+        status: 'PENDING',
+      });
+      if (!payment) {
+        throw new AppError('Pending payment not found', 404);
+      }
+
+      const session = payment.session ? await Session.findById(payment.session) : null;
+      const result = await validateCouponForPayment({
+        code: req.body.couponCode,
+        cafeId: req.params.cafeId,
+        payment,
+        session,
+      });
+
+      res.json({
+        status: 'success',
+        data: {
+          coupon: {
+            _id: result.coupon._id,
+            code: result.coupon.code,
+            snapshot: result.coupon.snapshot,
+            expiresAt: result.coupon.expiresAt,
+          },
+          originalBill: result.originalBill,
+          discountAmount: result.discountAmount,
+          finalPayable: result.finalPayable,
+          isFreeSession: result.isFreeSession,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/cafes/:cafeId/payments/:paymentId/markPaid — mark payment as paid / settle free reward session (staff+)
 router.post(
   '/:paymentId/markPaid',
   authenticate,
   requireCafeRole('OWNER', 'MANAGER', 'STAFF'),
   async (req, res, next) => {
+    let consumedCoupon = null;
     try {
+      const { couponCode, paymentMethod } = req.body || {};
+      const now = new Date();
+
+      const pendingPayment = await Payment.findOne({
+        _id: req.params.paymentId,
+        cafe: req.params.cafeId,
+        status: 'PENDING',
+      });
+
+      if (!pendingPayment) {
+        throw new AppError('Payment not found or already processed', 404);
+      }
+
+      const linkedSession = pendingPayment.session
+        ? await Session.findById(pendingPayment.session)
+        : null;
+
+      let originalBill =
+        pendingPayment.originalAmount ??
+        linkedSession?.originalBill ??
+        linkedSession?.finalAmount ??
+        pendingPayment.amount;
+      let discountAmount = 0;
+      let finalPayable = originalBill;
+
+      // If a coupon code is applied at settlement, validate & consume it atomically
+      if (couponCode && String(couponCode).trim()) {
+        const validation = await validateCouponForPayment({
+          code: couponCode,
+          cafeId: req.params.cafeId,
+          payment: pendingPayment,
+          session: linkedSession,
+        });
+
+        originalBill = validation.originalBill;
+        discountAmount = validation.discountAmount;
+        finalPayable = validation.finalPayable;
+
+        consumedCoupon = await RewardCoupon.findOneAndUpdate(
+          {
+            _id: validation.coupon._id,
+            cafe: req.params.cafeId,
+            customer: validation.customerId,
+            status: 'AVAILABLE',
+            expiresAt: { $gt: now },
+          },
+          {
+            $set: {
+              status: 'USED',
+              usedAt: now,
+              usedSession: linkedSession._id,
+              usedPayment: pendingPayment._id,
+              discountAppliedAmount: discountAmount,
+              redeemedByStaff: req.user._id,
+            },
+          },
+          { new: true }
+        );
+
+        if (!consumedCoupon) {
+          throw new AppError('Coupon is no longer available, expired, or already used', 409);
+        }
+      }
+
+      const isFreeReward = !!consumedCoupon && finalPayable === 0;
+      const allowedMonetaryMethods = ['CASH', 'UPI', 'CARD', 'OTHER'];
+      const chosenMethod = isFreeReward
+        ? 'REWARD'
+        : allowedMonetaryMethods.includes(paymentMethod)
+        ? paymentMethod
+        : pendingPayment.paymentMethod || 'CASH';
+
       // Atomically update payment status to PAID — only if currently PENDING
       const payment = await Payment.findOneAndUpdate(
         {
@@ -264,20 +393,53 @@ router.post(
         },
         {
           status: 'PAID',
-          paidAt: new Date(),
+          paidAt: now,
           markedBy: req.user._id,
+          amount: finalPayable,
+          originalAmount: originalBill,
+          discountAmount,
+          appliedCoupon: consumedCoupon ? consumedCoupon._id : null,
+          appliedCouponCode: consumedCoupon ? consumedCoupon.code : null,
+          appliedRewardTitle: consumedCoupon ? consumedCoupon.snapshot.title : null,
+          settlementType: isFreeReward ? 'FREE_REWARD' : 'MONETARY',
+          paymentMethod: chosenMethod,
         },
         { new: true }
       );
 
       if (!payment) {
+        if (consumedCoupon) {
+          await RewardCoupon.findByIdAndUpdate(consumedCoupon._id, {
+            $set: {
+              status: 'AVAILABLE',
+              usedAt: null,
+              usedSession: null,
+              usedPayment: null,
+              discountAppliedAmount: null,
+              redeemedByStaff: null,
+            },
+          });
+        }
         throw new AppError('Payment not found or already processed', 404);
       }
 
-      // Update session status from PAYMENT_PENDING to COMPLETED
-      const session = await Session.findByIdAndUpdate(payment.session, {
-        status: 'COMPLETED',
-      }, { new: true });
+      // Update session status from PAYMENT_PENDING to COMPLETED with discount snapshot
+      const session = payment.session
+        ? await Session.findByIdAndUpdate(
+            payment.session,
+            {
+              status: 'COMPLETED',
+              originalBill,
+              discountAmount,
+              finalAmount: finalPayable,
+              appliedCoupon: consumedCoupon ? consumedCoupon._id : null,
+              appliedCouponCode: consumedCoupon ? consumedCoupon.code : null,
+              appliedRewardTitle: consumedCoupon ? consumedCoupon.snapshot.title : null,
+              settlementType: isFreeReward ? 'FREE_REWARD' : 'PAID',
+            },
+            { new: true }
+          )
+        : null;
 
       // Set station back to AVAILABLE
       if (session) {
@@ -286,11 +448,32 @@ router.post(
         });
       }
 
+      // Automatically award global XP if eligible (settled, >=30m, post-cutoff, not duplicated)
+      // Fully discounted ₹0 reward sessions remain eligible if duration >= 30m.
+      const xpResult = session
+        ? await awardXpForSettledSession({ session, payment })
+        : { awarded: false, amount: 0 };
+
       res.json({
         status: 'success',
-        data: { payment },
+        data: {
+          payment,
+          xpAwarded: xpResult.awarded ? xpResult.amount : 0,
+        },
       });
     } catch (err) {
+      if (consumedCoupon) {
+        await RewardCoupon.findByIdAndUpdate(consumedCoupon._id, {
+          $set: {
+            status: 'AVAILABLE',
+            usedAt: null,
+            usedSession: null,
+            usedPayment: null,
+            discountAppliedAmount: null,
+            redeemedByStaff: null,
+          },
+        }).catch(() => {});
+      }
       next(err);
     }
   }

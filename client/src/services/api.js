@@ -7,9 +7,13 @@ import axios from 'axios';
 // sessionStorage at the time of the call.
 // ---------------------------------------------------------------------------
 
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? '/api' : 'https://gaminghub-5qac.onrender.com/api');
+
 function makeApiInstance(getToken) {
   const instance = axios.create({
-    baseURL: 'https://gaminghub-5qac.onrender.com/api',
+    baseURL: API_BASE_URL,
     timeout: 10000,
     headers: { 'Content-Type': 'application/json' },
   });

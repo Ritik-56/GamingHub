@@ -64,6 +64,33 @@ const sessionSchema = new mongoose.Schema(
       type: Number,
       default: null,
     },
+    originalBill: {
+      type: Number,
+      default: null,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    appliedCoupon: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'RewardCoupon',
+      default: null,
+    },
+    appliedCouponCode: {
+      type: String,
+      default: null,
+    },
+    appliedRewardTitle: {
+      type: String,
+      default: null,
+    },
+    settlementType: {
+      type: String,
+      enum: ['PAID', 'FREE_REWARD'],
+      default: 'PAID',
+    },
     approvedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -71,6 +98,19 @@ const sessionSchema = new mongoose.Schema(
     endedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
+    },
+    xpAwarded: {
+      type: Boolean,
+      default: false,
+    },
+    xpAwardedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    xpAwardedAt: {
+      type: Date,
+      default: null,
     },
   },
   {

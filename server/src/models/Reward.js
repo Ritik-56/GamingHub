@@ -41,6 +41,10 @@ const rewardSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+    migratedToBalance: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

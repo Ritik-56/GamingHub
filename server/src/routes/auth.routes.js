@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import CafeMembership from '../models/CafeMembership.js';
 import { authenticate, signToken } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { VALID_AVATAR_IDS } from '../config/xp.js';
 
 const router = Router();
 
@@ -208,6 +209,110 @@ router.get('/me', authenticate, async (req, res, next) => {
       data: { user: req.user.toSafeObject() },
     });
   } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// PUT /api/auth/profile — customer updates their own gamer profile fields ONLY.
+// Strictly whitelists { username, avatar, bio, favouriteGames }.
+// Protected fields (xp, points, role, email, password) cannot be modified here.
+// ---------------------------------------------------------------------------
+router.put('/profile', authenticate, async (req, res, next) => {
+  try {
+    if (req.tokenScope !== 'customer') {
+      throw new AppError('Customer authentication required', 403);
+    }
+
+    const { username, avatar, bio, favouriteGames } = req.body || {};
+    const setFields = {};
+    const unsetFields = {};
+
+    if (username !== undefined) {
+      if (username === null || String(username).trim() === '') {
+        unsetFields.username = '';
+        unsetFields.usernameLower = '';
+      } else {
+        const cleaned = String(username).trim();
+        if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleaned)) {
+          throw new AppError(
+            'Username must be 3–20 characters using only letters, numbers, and underscores',
+            400
+          );
+        }
+        const lower = cleaned.toLowerCase();
+        const taken = await User.exists({
+          usernameLower: lower,
+          _id: { $ne: req.user._id },
+        });
+        if (taken) {
+          throw new AppError('This gamer username is already taken', 409);
+        }
+        setFields.username = cleaned;
+        setFields.usernameLower = lower;
+      }
+    }
+
+    if (avatar !== undefined) {
+      if (!VALID_AVATAR_IDS.includes(avatar)) {
+        throw new AppError('Invalid avatar selection', 400);
+      }
+      setFields.avatar = avatar;
+    }
+
+    if (bio !== undefined) {
+      const cleanedBio = String(bio ?? '').trim();
+      if (cleanedBio.length > 150) {
+        throw new AppError('Bio must be at most 150 characters', 400);
+      }
+      setFields.bio = cleanedBio;
+    }
+
+    if (favouriteGames !== undefined) {
+      if (!Array.isArray(favouriteGames)) {
+        throw new AppError('Favourite games must be a list', 400);
+      }
+      const seen = new Set();
+      const cleanedGames = [];
+      for (const item of favouriteGames) {
+        const g = String(item ?? '').trim().slice(0, 40);
+        if (!g) continue;
+        const key = g.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          cleanedGames.push(g);
+        }
+      }
+      if (cleanedGames.length > 5) {
+        throw new AppError('Maximum 5 favourite games allowed', 400);
+      }
+      setFields.favouriteGames = cleanedGames;
+    }
+
+    const updateDoc = {};
+    if (Object.keys(setFields).length > 0) updateDoc.$set = setFields;
+    if (Object.keys(unsetFields).length > 0) updateDoc.$unset = unsetFields;
+
+    if (Object.keys(updateDoc).length === 0) {
+      return res.json({
+        status: 'success',
+        data: { user: req.user.toSafeObject() },
+      });
+    }
+
+    const updated = await User.findByIdAndUpdate(req.user._id, updateDoc, {
+      new: true,
+      runValidators: true,
+    });
+
+    res.json({
+      status: 'success',
+      data: { user: updated.toSafeObject() },
+    });
+  } catch (err) {
+    if (err.code === 11000 && (err.keyPattern?.usernameLower || err.message?.includes('usernameLower'))) {
+      return next(new AppError('This gamer username is already taken', 409));
+    }
     next(err);
   }
 });
